@@ -3,13 +3,14 @@
 
   let companies: any[] = $state([]);
   let licenses: any[] = $state([]);
+  let companyRows: any[] = $state([]);
   let loading = $state(true);
   let error = $state('');
   let successMessage = $state('');
 
   // Form states
   let newCompanyName = $state('');
-  let newCompanyFrequency = $state(1);
+  let newCompanyFrequency: 'monthly' | 'yearly' = $state('monthly');
 
   async function fetchData() {
     try {
@@ -21,6 +22,14 @@
       if (res.ok) {
         companies = data.companies || [];
         licenses = data.licenses || [];
+        companyRows = companies.map((company) => {
+          const companyLicenses = licenses.filter((license) => license.company_id === company.id);
+          return {
+            ...company,
+            licenses: companyLicenses,
+            hasActiveLicense: companyLicenses.some((license) => license.status === 'active')
+          };
+        });
       } else {
         error = data.error || 'Failed to fetch data';
       }
@@ -55,7 +64,7 @@
       if (res.ok) {
         successMessage = data.message || 'Company created successfully!';
         newCompanyName = '';
-        newCompanyFrequency = 1;
+        newCompanyFrequency = 'monthly';
         await fetchData(); // Refresh data
       } else {
         error = data.error || 'Failed to create company';
@@ -65,7 +74,17 @@
     }
   }
 
+  function hasActiveLicense(companyId: number) {
+    return companyRows.find((row) => row.id === companyId)?.hasActiveLicense ?? false;
+  }
+
   async function generateLicense(companyId: number) {
+    if (hasActiveLicense(companyId)) {
+      error = 'Company already has an active license';
+      successMessage = '';
+      return;
+    }
+
     try {
       error = '';
       successMessage = '';
@@ -104,7 +123,8 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'revoke',
-          licenseId
+          licenseId,
+          licenseCode
         })
       });
 
@@ -119,10 +139,6 @@
     } catch (err) {
       error = 'Network error: ' + (err instanceof Error ? err.message : 'Unknown error');
     }
-  }
-
-  function getLicensesForCompany(companyId: number) {
-    return licenses.filter(l => l.company_id === companyId);
   }
 
   onMount(() => {
@@ -156,13 +172,13 @@
           placeholder="Company Name"
           class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         />
-        <input
-          type="number"
+        <select
           bind:value={newCompanyFrequency}
-          min="1"
-          placeholder="Frequency"
-          class="w-32 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-        />
+          class="w-40 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        >
+          <option value="monthly">Monthly</option>
+          <option value="yearly">Yearly</option>
+        </select>
         <button
           type="submit"
           class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
@@ -183,8 +199,7 @@
       </div>
     {:else}
       <div class="space-y-6">
-        {#each companies as company}
-          {@const companyLicenses = getLicensesForCompany(company.id)}
+        {#each companyRows as company}
           <div class="bg-white rounded-lg shadow overflow-hidden">
             <div class="bg-gray-100 px-6 py-4 border-b border-gray-200">
               <div class="flex justify-between items-center">
@@ -199,7 +214,9 @@
                 </div>
                 <button
                   onclick={() => generateLicense(company.id)}
-                  class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-medium"
+                  class={`px-4 py-2 rounded-lg text-sm font-medium ${company.hasActiveLicense ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700'}`}
+                  disabled={company.hasActiveLicense}
+                  title={company.hasActiveLicense ? 'Company already has an active license' : 'Generate a new license'}
                 >
                   + Generate License
                 </button>
@@ -207,7 +224,7 @@
             </div>
 
             <div class="p-6">
-              {#if companyLicenses.length === 0}
+              {#if company.licenses.length === 0}
                 <p class="text-gray-500 text-sm">No licenses found for this company.</p>
               {:else}
                 <div class="overflow-x-auto">
@@ -223,7 +240,7 @@
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
-                      {#each companyLicenses as license}
+                      {#each company.licenses as license}
                         <tr class={license.status === 'revoked' ? 'bg-red-50' : ''}>
                           <td class="px-4 py-3 text-sm font-mono text-gray-900">{license.codes}</td>
                           <td class="px-4 py-3 text-sm">

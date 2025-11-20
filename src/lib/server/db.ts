@@ -2,6 +2,24 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { randomBytes } from "crypto"
 import type { Database } from "$lib/types/database.types"
 
+export interface LicenseCode {
+  id: number
+  codes: string
+  company_id: number
+  status: "active" | "revoked"
+  date_created: string
+  date_activated: string | null
+  ip_v4: string | null
+}
+
+export interface Company {
+  id: number
+  company: string
+  frekuensi: "monthly" | "yearly"
+  status: "active" | "inactive"
+  created_at: string
+}
+
 // Create a singleton Supabase client for server-side usage
 let supabase: SupabaseClient<Database> | null = null
 
@@ -22,6 +40,41 @@ function generateLicenseCode(): string {
   }
 
   return code.join("-") // Format: XXXX-XXXX-XXXX-XXXX
+}
+
+export async function getActiveLicenseByCompany(companyId: number): Promise<LicenseCode | null> {
+  const client = getSupabaseClient()
+  const { data, error } = await client
+    .from("license_codes")
+    .select("*")
+    .eq("company_id", companyId)
+    .eq("status", "active")
+    .limit(1)
+    .maybeSingle()
+
+  if (error && error.code !== "PGRST116") {
+    console.error("❌ Error checking active license:", error)
+    throw error
+  }
+
+  return (data as LicenseCode | null) ?? null
+}
+
+export async function findLicenseByCode(licenseCode: string): Promise<LicenseCode | null> {
+  const client = getSupabaseClient()
+  const { data, error } = await client
+    .from("license_codes")
+    .select("*")
+    .eq("codes", licenseCode)
+    .limit(1)
+    .maybeSingle()
+
+  if (error && error.code !== "PGRST116") {
+    console.error("❌ Error finding license by code:", error)
+    throw error
+  }
+
+  return data || null
 }
 
 export function getSupabaseClient() {
@@ -61,7 +114,7 @@ export interface LicenseCode {
 export interface Company {
   id: number
   company: string
-  frekuensi: number
+  frekuensi: "monthly" | "yearly"
   status: "active" | "inactive"
   created_at: string
 }
@@ -168,7 +221,7 @@ export async function getLicenses() {
 }
 
 // Create a new company and auto-generate license
-export async function createCompany(company: string, frequency = 1) {
+export async function createCompany(company: string, frequency: "monthly" | "yearly" = "monthly") {
   const client = getSupabaseClient()
   
   // Create company

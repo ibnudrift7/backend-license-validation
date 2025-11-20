@@ -1,5 +1,5 @@
 import { json } from "@sveltejs/kit"
-import { getLicenses, createCompany, generateLicense, revokeLicense, getCompanies } from "$lib/server/db"
+import { getLicenses, createCompany, generateLicense, revokeLicense, getCompanies, getActiveLicenseByCompany, findLicenseByCode } from "$lib/server/db"
 import type { RequestHandler } from "./$types"
 
 export const GET: RequestHandler = async () => {
@@ -15,7 +15,7 @@ export const GET: RequestHandler = async () => {
 
 export const POST: RequestHandler = async ({ request }) => {
   try {
-    const { action, companyId, licenseId, company, frequency } = await request.json()
+    const { action, companyId, licenseId, licenseCode, company, frequency } = await request.json()
 
     // Create new company (auto-generates license)
     if (action === "createCompany") {
@@ -35,6 +35,12 @@ export const POST: RequestHandler = async ({ request }) => {
       if (!companyId) {
         return json({ error: "Company ID is required" }, { status: 400 })
       }
+
+      const existing = await getActiveLicenseByCompany(companyId)
+      if (existing) {
+        return json({ error: "Company already has an active license" }, { status: 400 })
+      }
+
       const license = await generateLicense(companyId)
       return json({ 
         success: true, 
@@ -45,10 +51,18 @@ export const POST: RequestHandler = async ({ request }) => {
 
     // Revoke a license by license ID
     if (action === "revoke") {
-      if (!licenseId) {
+      let idToRevoke = licenseId
+
+      if (!idToRevoke && licenseCode) {
+        const licenseRecord = await findLicenseByCode(licenseCode)
+        idToRevoke = licenseRecord?.id
+      }
+
+      if (!idToRevoke) {
         return json({ error: "License ID is required" }, { status: 400 })
       }
-      const revoked = await revokeLicense(licenseId)
+
+      const revoked = await revokeLicense(idToRevoke)
       return json({ 
         success: true, 
         message: "License revoked successfully",
