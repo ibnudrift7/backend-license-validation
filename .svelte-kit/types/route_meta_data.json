@@ -1,5 +1,6 @@
 {
 	"/": [],
+	"/admin": [],
 	"/api/admin/licenses": [
 		"src/routes/api/admin/licenses/+server.ts"
 	],

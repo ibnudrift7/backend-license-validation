@@ -71,42 +71,62 @@ export async function validateLicense(licenseCode: string, ipAddress?: string) {
   const client = getSupabaseClient()
 
   try {
-    const { data: result, error } = await client
+    // First, check if license exists (regardless of status)
+    const { data: licenseCheck, error: checkError } = await client
       .from("license_codes")
-      .select("*, company_list(company, frekuensi)")
+      .select("*, company_list(company, frekuensi, status)")
       .eq("codes", licenseCode)
-      .eq("status", "active")
-      .eq("company_list.status", "active")
       .limit(1)
       .single()
 
-    if (error || !result) {
+    if (checkError || !licenseCheck) {
       return {
         valid: false,
-        message: "License not found or invalid",
+        message: "License code not found",
         license: null,
       }
     }
 
-    const license = result as any
+    const license = licenseCheck as any
 
-    // Update IP address if provided
+    // Check if license is revoked
+    if (license.status === "revoked") {
+      return {
+        valid: false,
+        message: "License has been revoked and is no longer active",
+        license: null,
+      }
+    }
+
+    // Check if company is inactive
+    if (license.company_list?.status === "inactive") {
+      return {
+        valid: false,
+        message: "Company is inactive",
+        license: null,
+      }
+    }
+
+    // License is valid and active
+    // Update IP address if provided and not yet set
     if (ipAddress && !license.ip_v4) {
       await client
         .from("license_codes")
+        // @ts-expect-error - Supabase type inference issue
         .update({ ip_v4: ipAddress, date_activated: new Date().toISOString() })
         .eq("id", license.id)
     }
 
     return {
       valid: true,
-      message: "License is valid",
+      message: "License is valid and active",
       license: {
         code: license.codes,
         company: license.company_list?.company,
         frequency: license.company_list?.frekuensi,
         activatedAt: license.date_activated,
         createdAt: license.date_created,
+        ipAddress: license.ip_v4,
       },
     }
   } catch (error) {

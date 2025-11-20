@@ -15,35 +15,53 @@ export const GET: RequestHandler = async () => {
 
 export const POST: RequestHandler = async ({ request }) => {
   try {
-    const { action, companyId, company, frequency } = await request.json()
+    const { action, companyId, licenseId, company, frequency } = await request.json()
 
-    if (action === "generate") {
-      if (!companyId) {
-        return json({ error: "Company ID is required" }, { status: 400 })
-      }
-      const license = await generateLicense(companyId)
-      return json({ success: true, license })
-    }
-
+    // Create new company (auto-generates license)
     if (action === "createCompany") {
       if (!company) {
         return json({ error: "Company name is required" }, { status: 400 })
       }
       const newCompany = await createCompany(company, frequency || 1)
-      return json({ success: true, company: newCompany })
+      return json({ 
+        success: true, 
+        message: "Company created and license auto-generated",
+        company: newCompany 
+      })
     }
 
-    if (action === "revoke") {
+    // Generate additional license for existing company
+    if (action === "generate") {
       if (!companyId) {
+        return json({ error: "Company ID is required" }, { status: 400 })
+      }
+      const license = await generateLicense(companyId)
+      return json({ 
+        success: true, 
+        message: "License generated successfully",
+        license 
+      })
+    }
+
+    // Revoke a license by license ID
+    if (action === "revoke") {
+      if (!licenseId) {
         return json({ error: "License ID is required" }, { status: 400 })
       }
-      const revoked = await revokeLicense(companyId)
-      return json({ success: true, license: revoked })
+      const revoked = await revokeLicense(licenseId)
+      return json({ 
+        success: true, 
+        message: "License revoked successfully",
+        license: revoked 
+      })
     }
 
-    return json({ error: "Invalid action" }, { status: 400 })
+    return json({ error: "Invalid action. Use: createCompany, generate, or revoke" }, { status: 400 })
   } catch (error) {
     console.error("Admin API error:", error)
-    return json({ error: "Internal server error" }, { status: 500 })
+    return json({ 
+      error: "Internal server error", 
+      details: error instanceof Error ? error.message : "Unknown error" 
+    }, { status: 500 })
   }
 }
