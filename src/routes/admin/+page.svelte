@@ -22,14 +22,21 @@
       if (res.ok) {
         companies = data.companies || [];
         licenses = data.licenses || [];
+        
+        console.log("📊 Raw API data:", { companies: companies.length, licenses: licenses.length })
+        console.log("📊 First license sample:", licenses[0])
+        
         companyRows = companies.map((company) => {
           const companyLicenses = licenses.filter((license) => license.company_id === company.id);
+          console.log(`📊 Company ${company.company} has ${companyLicenses.length} licenses:`, companyLicenses)
           return {
             ...company,
             licenses: companyLicenses,
             hasActiveLicense: companyLicenses.some((license) => license.status === 'active')
           };
         });
+        
+        console.log("📊 CompanyRows created:", companyRows)
       } else {
         error = data.error || 'Failed to fetch data';
       }
@@ -111,6 +118,13 @@
   }
 
   async function revokeLicense(licenseId: number, licenseCode: string) {
+    console.log("🎯 Frontend revokeLicense called with:", { licenseId, licenseCode })
+    
+    if (!licenseId && !licenseCode) {
+      error = 'License ID or Code is missing!';
+      return;
+    }
+    
     if (!confirm(`Are you sure you want to revoke license: ${licenseCode}?`)) {
       return;
     }
@@ -118,14 +132,19 @@
     try {
       error = '';
       successMessage = '';
+      
+      const payload = {
+        action: 'revoke',
+        licenseId,
+        licenseCode
+      };
+      
+      console.log("📤 Sending revoke request:", payload)
+      
       const res = await fetch('/api/admin/licenses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'revoke',
-          licenseId,
-          licenseCode
-        })
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json();
@@ -242,7 +261,7 @@
                     <tbody class="divide-y divide-gray-200">
                       {#each company.licenses as license}
                         <tr class={license.status === 'revoked' ? 'bg-red-50' : ''}>
-                          <td class="px-4 py-3 text-sm font-mono text-gray-900">{license.codes}</td>
+                          <td class="px-4 py-3 text-sm font-mono text-gray-900">{license.codes || 'N/A'}</td>
                           <td class="px-4 py-3 text-sm">
                             {#if license.status === 'active'}
                               <span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">
@@ -266,7 +285,11 @@
                           <td class="px-4 py-3 text-sm">
                             {#if license.status === 'active'}
                               <button
-                                onclick={() => revokeLicense(license.id, license.codes)}
+                                onclick={() => {
+                                  console.log("🔴 Revoke button clicked for license:", license)
+                                  console.log("🔴 license.id:", license.id, "license.codes:", license.codes)
+                                  revokeLicense(license.id, license.codes)
+                                }}
                                 class="px-3 py-1 bg-red-600 text-white rounded hover:bg-red-700 text-xs font-medium"
                               >
                                 Revoke

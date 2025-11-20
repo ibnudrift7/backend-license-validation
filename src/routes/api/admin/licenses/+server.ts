@@ -15,7 +15,13 @@ export const GET: RequestHandler = async () => {
 
 export const POST: RequestHandler = async ({ request }) => {
   try {
-    const { action, companyId, licenseId, licenseCode, company, frequency } = await request.json()
+    const body = await request.json()
+    const { action, companyId, licenseId, licenseCode, company, frequency } = body
+
+    console.log("📥 Admin API Request:", { action, companyId, licenseId, licenseCode, company, frequency })
+
+    const normalizedCompanyId = typeof companyId === "string" ? Number(companyId) : companyId
+    const normalizedLicenseId = typeof licenseId === "string" ? Number(licenseId) : licenseId
 
     // Create new company (auto-generates license)
     if (action === "createCompany") {
@@ -32,16 +38,16 @@ export const POST: RequestHandler = async ({ request }) => {
 
     // Generate additional license for existing company
     if (action === "generate") {
-      if (!companyId) {
+      if (!normalizedCompanyId || Number.isNaN(normalizedCompanyId)) {
         return json({ error: "Company ID is required" }, { status: 400 })
       }
 
-      const existing = await getActiveLicenseByCompany(companyId)
+      const existing = await getActiveLicenseByCompany(normalizedCompanyId)
       if (existing) {
         return json({ error: "Company already has an active license" }, { status: 400 })
       }
 
-      const license = await generateLicense(companyId)
+      const license = await generateLicense(normalizedCompanyId)
       return json({ 
         success: true, 
         message: "License generated successfully",
@@ -51,18 +57,32 @@ export const POST: RequestHandler = async ({ request }) => {
 
     // Revoke a license by license ID
     if (action === "revoke") {
-      let idToRevoke = licenseId
+      console.log("🔍 Revoke request - raw licenseId:", licenseId, "type:", typeof licenseId)
+      console.log("🔍 Revoke request - normalized licenseId:", normalizedLicenseId)
+      console.log("🔍 Revoke request - licenseCode:", licenseCode)
+      console.log("🔍 Revoke request - normalizedLicenseId:", normalizedLicenseId)
+      
+      let idToRevoke = normalizedLicenseId
 
-      if (!idToRevoke && licenseCode) {
+      if ((!idToRevoke || Number.isNaN(idToRevoke)) && licenseCode) {
+        console.log("🔍 Trying to find license by code:", licenseCode)
         const licenseRecord = await findLicenseByCode(licenseCode)
+        console.log("🔍 Found license record:", licenseRecord)
         idToRevoke = licenseRecord?.id
       }
 
-      if (!idToRevoke) {
-        return json({ error: "License ID is required" }, { status: 400 })
+      console.log("🔍 Final idToRevoke:", idToRevoke)
+
+      if (!idToRevoke || Number.isNaN(idToRevoke)) {
+        console.error("❌ No valid ID to revoke - licenseId:", licenseId, "licenseCode:", licenseCode)
+        return json({ 
+          error: "License ID is required", 
+          debug: { licenseId, normalizedLicenseId, licenseCode, idToRevoke }
+        }, { status: 400 })
       }
 
       const revoked = await revokeLicense(idToRevoke)
+      console.log("✅ License revoked successfully:", revoked)
       return json({ 
         success: true, 
         message: "License revoked successfully",

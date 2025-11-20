@@ -61,6 +61,7 @@ export async function getActiveLicenseByCompany(companyId: number): Promise<Lice
 }
 
 export async function findLicenseByCode(licenseCode: string): Promise<LicenseCode | null> {
+  console.log("🔍 findLicenseByCode called with code:", licenseCode)
   const client = getSupabaseClient()
   const { data, error } = await client
     .from("license_codes")
@@ -74,7 +75,8 @@ export async function findLicenseByCode(licenseCode: string): Promise<LicenseCod
     throw error
   }
 
-  return data || null
+  console.log("🔍 findLicenseByCode result:", data)
+  return (data as LicenseCode | null) ?? null
 }
 
 export function getSupabaseClient() {
@@ -290,6 +292,7 @@ export async function generateLicense(companyId: number) {
 
 // Revoke a license
 export async function revokeLicense(licenseId: number) {
+  console.log("🔧 revokeLicense called with ID:", licenseId, "type:", typeof licenseId)
   const client = getSupabaseClient()
   const { data, error } = await client
     .from("license_codes")
@@ -299,6 +302,10 @@ export async function revokeLicense(licenseId: number) {
     .select()
     .single()
 
-  if (error) throw error
+  if (error) {
+    console.error("❌ Error revoking license:", error)
+    throw error
+  }
+  console.log("✅ License revoked in DB:", data)
   return data
 }
