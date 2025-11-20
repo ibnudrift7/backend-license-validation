@@ -2,7 +2,7 @@
 CREATE TABLE IF NOT EXISTS company_list (
   id BIGSERIAL PRIMARY KEY,
   company TEXT NOT NULL,
-  frekuensi INTEGER DEFAULT 1,
+  frekuensi TEXT NOT NULL DEFAULT 'monthly' CHECK (frekuensi IN ('monthly', 'yearly')),
   status TEXT DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
