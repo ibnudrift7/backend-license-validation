@@ -1,17 +1,51 @@
-import { neon } from "@neondatabase/serverless"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
+import { randomBytes } from "crypto"
+import type { Database } from "$lib/types/database.types"
 
-// Create a singleton SQL client
-let sql: ReturnType<typeof neon> | null = null
+// Create a singleton Supabase client for server-side usage
+let supabase: SupabaseClient<Database> | null = null
 
-export function getSql() {
-  if (!sql) {
-    const databaseUrl = process.env.POSTGRES_URL
-    if (!databaseUrl) {
-      throw new Error("POSTGRES_URL environment variable is required")
+// Generate a random license code
+function generateLicenseCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // Exclude confusing chars: 0, O, I, 1
+  const segments = 4
+  const segmentLength = 4
+  const code: string[] = []
+
+  for (let i = 0; i < segments; i++) {
+    let segment = ""
+    for (let j = 0; j < segmentLength; j++) {
+      const randomIndex = randomBytes(1)[0] % chars.length
+      segment += chars[randomIndex]
     }
-    sql = neon(databaseUrl)
+    code.push(segment)
   }
-  return sql
+
+  return code.join("-") // Format: XXXX-XXXX-XXXX-XXXX
+}
+
+export function getSupabaseClient() {
+  if (!supabase) {
+    const url = process.env.SUPABASE_URL
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+    if (!url) {
+      console.error("❌ SUPABASE_URL is not set in environment variables")
+      throw new Error("SUPABASE_URL environment variable is required")
+    }
+
+    if (!key) {
+      console.error("❌ SUPABASE_SERVICE_ROLE_KEY is not set in environment variables")
+      throw new Error("SUPABASE_SERVICE_ROLE_KEY environment variable is required")
+    }
+
+    console.log("✅ Initializing Supabase client...")
+    supabase = createClient<Database>(url, key, {
+      auth: { persistSession: false }
+    })
+    console.log("✅ Supabase client initialized successfully")
+  }
+  return supabase
 }
 
 export interface LicenseCode {
@@ -34,20 +68,19 @@ export interface Company {
 
 // License validation function
 export async function validateLicense(licenseCode: string, ipAddress?: string) {
-  const sql = getSql()
+  const client = getSupabaseClient()
 
   try {
-    const result = await sql`
-      SELECT l.*, c.company, c.frekuensi
-      FROM license_codes l
-      JOIN company_list c ON l.company_id = c.id
-      WHERE l.codes = ${licenseCode}
-      AND l.status = 'active'
-      AND c.status = 'active'
-      LIMIT 1
-    `
+    const { data: result, error } = await client
+      .from("license_codes")
+      .select("*, company_list(company, frekuensi)")
+      .eq("codes", licenseCode)
+      .eq("status", "active")
+      .eq("company_list.status", "active")
+      .limit(1)
+      .single()
 
-    if (result.length === 0) {
+    if (error || !result) {
       return {
         valid: false,
         message: "License not found or invalid",
@@ -55,15 +88,14 @@ export async function validateLicense(licenseCode: string, ipAddress?: string) {
       }
     }
 
-    const license = result[0]
+    const license = result as any
 
     // Update IP address if provided
     if (ipAddress && !license.ip_v4) {
-      await sql`
-        UPDATE license_codes
-        SET ip_v4 = ${ipAddress}, date_activated = NOW()
-        WHERE id = ${license.id}
-      `
+      await client
+        .from("license_codes")
+        .update({ ip_v4: ipAddress, date_activated: new Date().toISOString() })
+        .eq("id", license.id)
     }
 
     return {
@@ -71,8 +103,8 @@ export async function validateLicense(licenseCode: string, ipAddress?: string) {
       message: "License is valid",
       license: {
         code: license.codes,
-        company: license.company,
-        frequency: license.frekuensi,
+        company: license.company_list?.company,
+        frequency: license.company_list?.frekuensi,
         activatedAt: license.date_activated,
         createdAt: license.date_created,
       },
@@ -89,53 +121,111 @@ export async function validateLicense(licenseCode: string, ipAddress?: string) {
 
 // Get all companies
 export async function getCompanies() {
-  const sql = getSql()
-  const result = await sql`SELECT * FROM company_list WHERE status = 'active' ORDER BY company ASC`
-  return result
+  const client = getSupabaseClient()
+  const { data, error } = await client
+    .from("company_list")
+    .select("*")
+    .eq("status", "active")
+    .order("company", { ascending: true })
+
+  if (error) throw error
+  return data || []
 }
 
 // Get all licenses
 export async function getLicenses() {
-  const sql = getSql()
-  const result = await sql`
-    SELECT l.*, c.company
-    FROM license_codes l
-    JOIN company_list c ON l.company_id = c.id
-    ORDER BY l.date_created DESC
-  `
-  return result
+  const client = getSupabaseClient()
+  const { data, error } = await client
+    .from("license_codes")
+    .select("*, company_list(company)")
+    .order("date_created", { ascending: false })
+
+  if (error) {
+    console.error("❌ Error fetching licenses:", error)
+    throw error
+  }
+  return data || []
 }
 
-// Create a new company
+// Create a new company and auto-generate license
 export async function createCompany(company: string, frequency = 1) {
-  const sql = getSql()
-  const result = await sql`
-    INSERT INTO company_list (company, frekuensi, status)
-    VALUES (${company}, ${frequency}, 'active')
-    RETURNING *
-  `
-  return result[0]
+  const client = getSupabaseClient()
+  
+  // Create company
+  const { data: companyData, error: companyError } = await client
+    .from("company_list")
+    .insert({ company, frekuensi: frequency, status: "active" } as any)
+    .select()
+    .single()
+
+  if (companyError) {
+    console.error("❌ Error creating company:", companyError)
+    throw companyError
+  }
+
+  // Auto-generate license for the new company
+  try {
+    const licenseCode = generateLicenseCode()
+    const { data: licenseData, error: licenseError } = await client
+      .from("license_codes")
+      .insert({ 
+        codes: licenseCode, 
+        company_id: (companyData as any).id, 
+        status: "active",
+        date_created: new Date().toISOString()
+      } as any)
+      .select()
+      .single()
+
+    if (licenseError) {
+      console.error("❌ Error generating license:", licenseError)
+      // Don't throw, company already created
+    } else {
+      console.log("✅ Auto-generated license:", licenseCode, "for company:", company)
+    }
+  } catch (licenseGenError) {
+    console.error("❌ Failed to auto-generate license:", licenseGenError)
+  }
+
+  return companyData
 }
 
-// Generate a new license
+// Generate a new license for existing company
 export async function generateLicense(companyId: number) {
-  const sql = getSql()
-  const result = await sql`
-    INSERT INTO license_codes (company_id, status)
-    VALUES (${companyId}, 'active')
-    RETURNING *
-  `
-  return result[0]
+  const client = getSupabaseClient()
+  const licenseCode = generateLicenseCode()
+  
+  const { data, error } = await client
+    .from("license_codes")
+    .insert({ 
+      codes: licenseCode,
+      company_id: companyId, 
+      status: "active",
+      date_created: new Date().toISOString()
+    } as any)
+    .select()
+    .single()
+
+  if (error) {
+    console.error("❌ Error generating license:", error)
+    throw error
+  }
+  
+  console.log("✅ Generated license:", licenseCode, "for company ID:", companyId)
+  return data
 }
 
 // Revoke a license
 export async function revokeLicense(licenseId: number) {
-  const sql = getSql()
-  const result = await sql`
-    UPDATE license_codes
-    SET status = 'revoked'
-    WHERE id = ${licenseId}
-    RETURNING *
-  `
-  return result[0]
+  const client = getSupabaseClient()
+  const { data, error } = await client
+    .from("license_codes")
+    // @ts-expect-error - Supabase type inference issue with update
+    .update({ status: "revoked" })
+    .eq("id", licenseId)
+    .select()
+    .single()
+
+  if (error) throw error
+  return data
 }

@@ -1,0 +1,9 @@
+{
+	"/": [],
+	"/api/admin/licenses": [
+		"src/routes/api/admin/licenses/+server.ts"
+	],
+	"/api/license/validate": [
+		"src/routes/api/license/validate/+server.ts"
+	]
+}
