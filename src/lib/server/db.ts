@@ -212,13 +212,17 @@ export async function getLicenses() {
   const client = getSupabaseClient()
   const { data, error } = await client
     .from("license_codes")
-    .select("*, company_list(company)")
+    .select("*")
     .order("date_created", { ascending: false })
 
   if (error) {
     console.error("❌ Error fetching licenses:", error)
     throw error
   }
+  
+  console.log("📋 getLicenses - raw data from DB:", JSON.stringify(data?.[0], null, 2))
+  console.log("📋 getLicenses - total records:", data?.length)
+  
   return data || []
 }
 

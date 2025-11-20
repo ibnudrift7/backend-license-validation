@@ -6,6 +6,11 @@ export const GET: RequestHandler = async () => {
   try {
     const licenses = await getLicenses()
     const companies = await getCompanies()
+    
+    console.log("🔍 API GET - First license:", JSON.stringify(licenses[0], null, 2))
+    console.log("🔍 API GET - licenses count:", licenses.length)
+    console.log("🔍 API GET - companies count:", companies.length)
+    
     return json({ licenses, companies })
   } catch (error) {
     console.error("Error fetching licenses:", error)
